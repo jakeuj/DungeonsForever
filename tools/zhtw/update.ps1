@@ -40,25 +40,23 @@ $stamp = Join-Path $venv 'requirements.txt'
 
 function Test-Env {
     if (-not (Test-Path $python) -or -not (Test-Path $stamp)) { return $false }
-    if ((Get-Content $stamp -Raw) -ne (Get-Content $need -Raw)) { return $false }
+    if (Compare-Object (Get-Content $stamp) (Get-Content $need)) { return $false }
     & $python -I -c 'import lupa.lua51, opencc' 2>$null
     return $LASTEXITCODE -eq 0
 }
 
-# 檢查要用 Lua 5.1 和簡繁對照表，裝在自己的 Python 環境，不動系統的 Python
-if (-not (Test-Env)) {
-    Write-Host '第一次執行，準備檢查用的 Python 環境…'
+function Install-Env {
+    Write-Host '第一次執行或需要的套件變了，準備檢查用的 Python 環境…'
     $base = foreach ($c in @('py', '-3'), @('python')) {
         if (Get-Command $c[0] -ErrorAction Ignore) {
             $exe = & $c[0] @($c | Select-Object -Skip 1) -I -c 'import sys; print(sys.executable if sys.version_info >= (3, 12) else "")' 2>$null
             if ($LASTEXITCODE -eq 0 -and $exe) { $exe; break }
         }
     }
-    if (-not $base) { Write-Host '停止：需要 Python 3.12 以上，請先安裝。'; exit 1 }
-    & $base -m venv --clear $venv
-    if ($LASTEXITCODE -eq 0) { & $python -m pip install --quiet --disable-pip-version-check --only-binary=:all: -r $need }
-    if ($LASTEXITCODE -ne 0) { Write-Host '停止：Python 環境準備失敗，什麼都沒有變。請確認網路後再試。'; exit 1 }
-    Copy-Item $need $stamp
+    if (-not $base) { return }
+    & $base -m venv --clear $venv | Out-Host
+    if ($LASTEXITCODE -eq 0) { & $python -m pip install --quiet --disable-pip-version-check --only-binary=:all: -r $need | Out-Host }
+    if ($LASTEXITCODE -eq 0) { Copy-Item $need $stamp }
 }
 
 $params = @($PSCmdlet.ParameterSetName)
@@ -67,10 +65,17 @@ if ($Backup) { $params += '--backup', $Backup }
 $encoding = [Console]::OutputEncoding
 $env:PYTHONUTF8 = '1'
 $env:PYTHONDONTWRITEBYTECODE = '1'
+$code = 1
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    & $python (Join-Path $PSScriptRoot 'zhtw.py') @params
-    $code = $LASTEXITCODE
+    # 檢查要用 Lua 5.1 和簡繁對照表，裝在自己的 Python 環境，不動系統的 Python
+    if (-not (Test-Env)) { Install-Env }
+    if (Test-Env) {
+        & $python (Join-Path $PSScriptRoot 'zhtw.py') @params
+        $code = $LASTEXITCODE
+    } else {
+        Write-Host '停止：檢查用的 Python 環境沒有準備好，什麼都沒有變。需要 Python 3.12 以上，第一次執行要連網。'
+    }
 } finally {
     [Console]::OutputEncoding = $encoding
     Remove-Item Env:PYTHONUTF8, Env:PYTHONDONTWRITEBYTECODE -ErrorAction Ignore

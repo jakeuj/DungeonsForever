@@ -86,9 +86,7 @@ class Box:
             p.write_text('keep me', encoding='utf-8')
         self.home = d / 'home'
         self.home.mkdir()
-        venv = Path(os.environ['LOCALAPPDATA']) / 'DungeonsForever-zhtw/venv'
-        if venv.is_dir():  # 共用已經裝好的 Python 環境
-            subprocess.run(['cmd', '/c', 'mklink', '/J', str(self.home / 'venv'), str(venv)], capture_output=True, check=True)
+        subprocess.run(['cmd', '/c', 'mklink', '/J', str(self.home / 'venv'), str(Path(root).resolve() / 'venv')], capture_output=True, check=True)
         self.out = ''
 
     def commit(self, where, msg, who=()):
@@ -551,6 +549,10 @@ def one(root, name):
 
 if __name__ == '__main__':
     root, pick = sys.argv[1], sys.argv[2:] or [f.__name__ for f in ALL]
+    os.makedirs(root, exist_ok=True)
+    # 各情境共用一份測試自己的 Python 環境，不碰正式使用的那份。在這裡執行只會建好環境，接著因為不在 zhtw 或沒事可做而結束
+    subprocess.run(['pwsh', '-NoProfile', '-File', str(HERE / 'update.ps1'), '-Abort'], capture_output=True,
+                   env={**os.environ, 'DF_ZHTW_HOME': str(Path(root).resolve())})
     bad = 0
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         for name, doc, err, sec in ex.map(lambda n: one(root, n), pick):

@@ -8,6 +8,7 @@ TOKEN = re.compile(r'--\[(=*)\[.*?\]\1\]|--[^\n]*|"((?:[^"\\]|\\.)*)"|\'((?:[^\'
 CJK = re.compile('[\u3400-\u9fff]')
 SKIP = re.compile(r'/(?:zhTW|enUS|Libs|Locales)/|^DF_CNLocale/')  # 各語言自己的檔案與強制簡體的模組
 LOCALE = 'DungeonsForever/Locales/zhTW.lua'
+SAME = set('群秘峰床粽痴灶晒霉雇昵肴洒')  # 對照表當成簡體，但台灣也這樣寫的字
 _cc = {}
 
 
@@ -17,7 +18,7 @@ def _table():
     with open(os.path.join(os.path.dirname(opencc.__file__), 'dictionary', 'STCharacters.txt'), encoding='utf-8') as h:
         for l in h:
             k, _, v = l.strip().partition('\t')
-            _cc[k] = bool(v) and k not in v.split()
+            _cc[k] = bool(v) and k not in v.split() and k not in SAME
 
 
 def simplified(s):

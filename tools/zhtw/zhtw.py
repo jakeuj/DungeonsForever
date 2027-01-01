@@ -17,6 +17,7 @@ HOME = Path(os.environ.get('DF_ZHTW_HOME') or Path(os.environ['LOCALAPPDATA']) /
 WORK = HOME / 'work'  # rebase 用的暫時工作樹
 RESOLVE = HOME / 'resolve.json'  # 有這個檔案表示 WORK 留著等人處理
 WORDS = HOME / 'untranslated.txt'
+VISIBLE = HOME / 'visible.txt'
 MAIN = 'DungeonsForever'
 CMD = str(HERE / 'update.ps1')
 ENV = {**os.environ, 'GIT_COMMITTER_NAME': AUTHOR, 'GIT_COMMITTER_EMAIL': MAIL, 'GIT_EDITOR': 'true', 'LC_ALL': 'C',
@@ -309,11 +310,12 @@ def run_checks(tip, base, addons):
             lines.append('  前面的檢查沒過，沒有跑模擬比對')
             say(lines[-1])
             return False, lines
-        code = b''.join(game.read(HERE / 'sim' / f) for f in ('sim.py', 'mock.lua', 'crawl.lua'))
+        code = b''.join(game.read(HERE / f) for f in ('sim/sim.py', 'sim/mock.lua', 'sim/crawl.lua', 'words.py'))
         key = hashlib.sha256(json.dumps([base, sorted(x[1] for x in paths(tip, *tops).values())]).encode() + code).hexdigest()
         seen = game.read_json(HOME / 'checked.json', {})
         if key in seen:
-            for x in seen[key]:
+            VISIBLE.write_text('\n'.join(seen[key]['visible']), encoding='utf-8-sig')
+            for x in seen[key]['lines']:
                 lines.append(x)
                 say(x + '（同樣內容先前已檢查）')
             return True, lines
@@ -330,16 +332,18 @@ def run_checks(tip, base, addons):
             a = sim.crawl([(up, 'zhTW')])[up, 'zhTW']
             errs = [f'{k[0]}：{e}' for k in bad for e in sim.new_errors(a[k], tw[k])]
         note('繁中開遍各頁', errs, '沒有多出錯誤')
-        seen_text = {k.split('\t', 2)[-1] for x in tw.values() for k in x['log'] if re.match(r'(?!Chat|Print)\w+\tDungeonsForever/', k)}
-        vis = sorted(t for t in seen_text if words.simplified(t))
-        lines.append(f'  · 模擬畫面中主插件還有簡體的文字：{len(vis)} 段' + (f'，例：{"、".join(x[:20] for x in vis[:5])}' if vis else ''))
+        rows = {tuple(k.split('\t', 2)[1:]) for x in tw.values() for k in x['log'] if k.count('\t') > 1 and not re.match('Chat|Print', k)}
+        vis = sorted(f'{f}\t{t}' for f, t in rows if words.simplified(t))
+        VISIBLE.write_text('\n'.join(vis), encoding='utf-8-sig')
+        own = [v.split('\t', 1)[1] for v in vis if v.startswith(MAIN + '/')]
+        lines.append(f'  · 模擬開過的畫面還有簡體：主插件 {len(own)} 段、子插件 {len(vis) - len(own)} 段，清單在 {VISIBLE}')
         say(lines[-1])
         up_bad = [x['stop'] or (x['fail'] + x['err'])[0] for x in r[up, 'zhCN'].values() if x['stop'] or x['fail'] or x['err']]
         if up_bad:
             lines.append(f'  ! 模擬環境跟不上作者的新版，有 {len(up_bad)} 組畫面只比對到一部分，例：{up_bad[0][:120]}')
             say(lines[-1])
         if good:
-            seen[key] = lines[start:]
+            seen[key] = {'lines': lines[start:], 'visible': vis}
             game.write_json(HOME / 'checked.json', dict(list(seen.items())[-20:]))
         return good, lines
     finally:
